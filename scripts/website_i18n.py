@@ -601,8 +601,15 @@ def document_prose_units(document, path):
                     if isinstance(child, Node):
                         visit(child)
             return
-        if node.namespace == "html" and node.tag == "textarea" and node.attrs.get("name"):
-            return
+        if node.namespace == "html":
+            if node.tag == "textarea" and node.attrs.get("name"):
+                return
+            if node.tag == "option" and "value" not in node.attrs:
+                ancestor = node.parent
+                while ancestor and ancestor.tag not in ("select", "datalist"):
+                    ancestor = ancestor.parent
+                if ancestor and ancestor.tag == "select" and ancestor.attrs.get("name"):
+                    return
         if node.tag in PROSE and inline(node) and node.children:
             text, slots = unit_text(document, node)
             if translatable(PLACEHOLDER.sub("", text).strip()):

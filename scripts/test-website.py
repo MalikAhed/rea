@@ -6115,6 +6115,20 @@ class WebsiteTranslationChecks(unittest.TestCase):
             self.assertEqual(website_i18n.render_attributes(rendered, "guide", messages),
                              source.replace("Read this", "Lire ceci", 1))
 
+    def test_named_select_preserves_implicit_values_when_translating_options(self):
+        source = ('<select name="mode"><optgroup label="Modes">'
+                  '<option label="Read">Read<option value="write">Write<option value="">Read'
+                  '</optgroup></select><select><option>Read</select>')
+        messages = {("page:guide", "Read"): "Lire", ("page:guide", "Write"): "Écrire",
+                    ("page:guide", "Modes"): "Modes disponibles"}
+        units = prose_units(source, "guide")
+        self.assertEqual([unit[1] for unit in units], ["Write", "Read", "Read"])
+        rendered = website_i18n.render_prose(source, "guide", messages, units=units)
+        self.assertEqual(website_i18n.render_attributes(rendered, "guide", messages),
+                         '<select name="mode"><optgroup label="Modes disponibles">'
+                         '<option label="Lire">Read<option value="write">Écrire<option value="">Lire'
+                         '</optgroup></select><select><option>Lire</select>')
+
     def test_named_textarea_keeps_submitted_text_while_translating_its_prompt(self):
         source = ('<label>Query<textarea name="query" placeholder="Enter text">'
                   'Read &amp; write</textarea></label><p>Read &amp; write</p>')
