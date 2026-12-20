@@ -77,6 +77,35 @@ await test("copying a section link updates the current contents entry", async (t
   assert.equal(await page.evaluate(() => window.location.hash), "#second");
 });
 
+await test("contents links stay on the reading page under a base URL", async (t) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.REA_BROWSER_EXECUTABLE,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const article = origin + "/guides/example/?preview=1";
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (url === article)
+      return route.fulfill({
+        contentType: "text/html",
+        body: body.replace("<head>", '<head><base href="/assets/">'),
+      });
+    if (url === origin + "/assets/page.js")
+      return route.fulfill({
+        contentType: "text/javascript",
+        path: fileURLToPath(new URL("public/assets/page.js", import.meta.url)),
+      });
+    return route.abort();
+  });
+  await page.goto(article);
+  const link = page.locator(".toc a").nth(1);
+  assert.equal(await link.evaluate((node) => node.href), article + "#second");
+  await link.click();
+  assert.equal(page.url(), article + "#second");
+  assert.equal(await page.locator(":target").getAttribute("id"), "second");
+});
+
 await test("a late clipboard result does not replace the latest section link status", async (t) => {
   const browser = await chromium.launch({
     executablePath: process.env.REA_BROWSER_EXECUTABLE,

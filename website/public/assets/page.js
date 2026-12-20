@@ -96,6 +96,7 @@ function initializeSectionEnhancements(t) {
     })
     .filter((heading) => heading !== null);
 
+  const sectionUrl = (id) => new URL(`#${id}`, window.location.href).href;
   const announce = createToast();
   const labelUpdates = [];
   const relabel = () => labelUpdates.forEach((update) => update());
@@ -112,7 +113,7 @@ function initializeSectionEnhancements(t) {
     labelUpdates.push(updateLabel);
     button.textContent = "#";
     button.addEventListener("click", () => {
-      const url = new URL(`#${section.id}`, window.location.href).href;
+      const url = sectionUrl(section.id);
 
       window.history.replaceState(window.history.state, "", url);
       syncCurrent(section.id);
@@ -158,10 +159,12 @@ function initializeSectionEnhancements(t) {
   labelUpdates.push(updateTocLabel);
   const list = createElement("ol");
   const links = new Map();
+  const hasBase = document.querySelector("base[href]") !== null;
 
   headings.forEach(({ section, text }) => {
     const item = createElement("li");
-    const link = createElement("a", "", { href: `#${section.id}` });
+    const href = hasBase ? sectionUrl(section.id) : `#${section.id}`;
+    const link = createElement("a", "", { href });
     link.textContent = text;
     item.appendChild(link);
     list.appendChild(item);
