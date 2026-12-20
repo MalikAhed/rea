@@ -570,6 +570,66 @@ await test("a failed page fetch still propagates the original error", async () =
   );
 });
 
+await test("multipart HTML ranges keep negotiation headers and the original body", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const type = "multipart/byteranges; boundary=parts";
+  const body = [
+    "--parts",
+    "Content-Range: bytes 0-0/14",
+    "",
+    "<",
+    "--parts",
+    "Content-Range: bytes 2-3/14",
+    "",
+    "1>",
+    "--parts--",
+    "",
+  ].join("\r\n");
+  for (const [htmlType, markdownStatus, vary, advertise] of [
+    ["text/html", 200, "Accept", true],
+    ["text/html", 404, null, false],
+    ["text/plain", 200, null, false],
+    [null, 200, "Accept", false],
+  ]) {
+    const env = assets({ htmlType, markdownStatus });
+    const fetch = env.ASSETS.fetch;
+    const probes = [];
+    env.ASSETS.fetch = async (request) => {
+      if (request.method === "GET")
+        return new Response(body, {
+          status: 206,
+          headers: { "Content-Type": type },
+        });
+      probes.push([
+        new URL(request.url).pathname,
+        request.headers.get("Range"),
+      ]);
+      if (!htmlType) throw new Error("metadata unavailable");
+      return fetch(request);
+    };
+    const response = await worker.fetch(
+      new Request("https://rea.tools/guide/", {
+        headers: { Accept: "text/html", Range: "bytes=0-0,2-3" },
+      }),
+      env,
+    );
+    assert.equal(response.headers.get("Vary"), vary);
+    assert.equal(
+      response.headers.get("Link"),
+      advertise
+        ? '</guide/index.md>; rel="alternate"; type="text/markdown"'
+        : null,
+    );
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get("Content-Type"), type);
+    assert.equal(await response.text(), body);
+    const expected = [["/guide/", null]];
+    if (htmlType === "text/html") expected.push(["/guide/index.md", null]);
+    assert.deepEqual(probes, expected);
+  }
+  assert.equal(warn.mock.callCount(), 1);
+});
+
 await test("multipart Markdown ranges retain their boundary and verify the sidecar", async () => {
   const type = "Multipart/ByteRanges; boundary=parts";
   const body = [

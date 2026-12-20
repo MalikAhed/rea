@@ -117,20 +117,22 @@ const htmlFallback = async (original, request, probeChanged, env) => {
   return env.ASSETS.fetch(request);
 };
 
-async function fetchSidecar(env, request) {
+async function fetchOptionalAsset(env, request, kind = "Markdown") {
   try {
     return await env.ASSETS.fetch(request);
   } catch (error) {
-    console.warn("Markdown asset lookup failed", error);
+    console.warn(`${kind} asset lookup failed`, error);
     return null;
   }
 }
+
+const lookupUnavailable = (response) => !response || response.status >= 500;
 
 const multipartRanges = (response) =>
   response?.status === 206 && mediaType(response) === "multipart/byteranges";
 
 async function lookupMarkdown(env, markdown, request, useMarkdown) {
-  const candidate = await fetchSidecar(
+  const candidate = await fetchOptionalAsset(
     env,
     useMarkdown
       ? new Request(markdown, request)
@@ -139,12 +141,12 @@ async function lookupMarkdown(env, markdown, request, useMarkdown) {
   const metadata =
     useMarkdown &&
     ([304, 412, 416].includes(candidate?.status) || multipartRanges(candidate))
-      ? await fetchSidecar(env, new Request(markdown, { method: "HEAD" }))
+      ? await fetchOptionalAsset(env, new Request(markdown, { method: "HEAD" }))
       : candidate;
   if (metadata !== candidate) await discard(metadata);
   if (!metadata?.ok || mediaType(metadata) === "text/html") {
     await discard(candidate);
-    return { unavailable: !metadata || metadata.status >= 500 };
+    return { unavailable: lookupUnavailable(metadata) };
   }
   return { candidate };
 }
@@ -171,16 +173,27 @@ export default {
     }
     const original = await env.ASSETS.fetch(probe);
     const url = new URL(request.url);
-    const originalType = mediaType(original);
-    const isHtml =
-      originalType === "text/html" ||
-      (originalType === undefined && original.status === 304);
     if (
       ![200, 206, 304].includes(original.status) ||
-      !isHtml ||
       (!url.pathname.endsWith("/") && !url.pathname.endsWith(".html"))
     )
       return htmlFallback(original, request, probeChanged, env);
+    let originalType = mediaType(original);
+    if (multipartRanges(original)) {
+      const metadata = await fetchOptionalAsset(
+        env,
+        new Request(url, { method: "HEAD" }),
+        "Page",
+      );
+      await discard(metadata);
+      if (lookupUnavailable(metadata))
+        return varyOnAccept(new Response(original.body, original));
+      if (metadata.ok) originalType = mediaType(metadata);
+    }
+    const isHtml =
+      originalType === "text/html" ||
+      (originalType === undefined && original.status === 304);
+    if (!isHtml) return htmlFallback(original, request, probeChanged, env);
     const markdown = new URL(url);
     markdown.pathname = url.pathname.endsWith("/")
       ? `${url.pathname}index.md`
